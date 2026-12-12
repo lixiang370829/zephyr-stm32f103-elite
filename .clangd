@@ -1,0 +1,10 @@
+CompileFlags:
+  CompilationDatabase: apps/dino_game/build
+  Remove:
+    - -mfp16-format=ieee
+    - -fno-printf-return-value
+    - -fno-reorder-functions
+    - -fno-defer-pop
+    - -mtp=soft
+    - --param=min-pagesize=0
+    - -specs=picolibc.specs
