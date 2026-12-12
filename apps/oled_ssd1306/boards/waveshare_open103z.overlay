@@ -1,0 +1,87 @@
+/*
+ * DeviceTree overlay for ALIENTEK Elite STM32F103ZET6 V1.4
+ * 0.96" SSD1306 OLED (128x64) on P4 (OLED/CAMERA) header in 4-wire SPI mode
+ *
+ * P4 pin mapping (Elite STM32F1_V1.4_SCH.pdf):
+ *   SCLK (D0) -> PC0 (OV_D0)
+ *   SDIN (D1) -> PC1 (OV_D1)
+ *   CS        -> PD6 (FIFO_WRST, Active Low)
+ *   DC (RS)   -> PD3 (OV_SCL, 0=Cmd / 1=Data)
+ *   RST (RES) -> PG15 (FIFO_OE, Active Low)
+ */
+
+/ {
+	model = "ALIENTEK Elite STM32F103ZET6 V1.4 + SSD1306 4W-SPI";
+
+	chosen {
+		zephyr,display = &ssd1306_oled;
+	};
+
+	leds {
+		/delete-node/ led_3;
+		/delete-node/ led_4;
+
+		led_1: led_1 {
+			gpios = <&gpiob 5 GPIO_ACTIVE_LOW>;
+			label = "DS0 Red LED (PB5)";
+		};
+
+		led_2: led_2 {
+			gpios = <&gpioe 5 GPIO_ACTIVE_LOW>;
+			label = "DS1 Green LED (PE5)";
+		};
+	};
+
+	gpio_keys {
+		/delete-node/ joystick_enter;
+		/delete-node/ joystick_right;
+		/delete-node/ joystick_up;
+		/delete-node/ joystick_down;
+		/delete-node/ joystick_left;
+
+		button: button {
+			label = "KEY0 (PE4)";
+			gpios = <&gpioe 4 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+
+	aliases {
+		/delete-property/ led2;
+		/delete-property/ led3;
+		led0 = &led_1;
+		led1 = &led_2;
+		sw0 = &button;
+	};
+
+	oled_spi: spi-bitbang {
+		compatible = "zephyr,spi-bitbang";
+		status = "okay";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clk-gpios = <&gpioc 0 GPIO_ACTIVE_HIGH>;
+		sdo-gpios = <&gpioc 1 GPIO_ACTIVE_HIGH>;
+		cs-gpios = <&gpiod 6 GPIO_ACTIVE_LOW>;
+
+		ssd1306_oled: ssd1306@0 {
+			compatible = "solomon,ssd1306";
+			reg = <0>;
+			spi-max-frequency = <1000000>;
+			width = <128>;
+			height = <64>;
+			segment-offset = <0>;
+			page-offset = <0>;
+			display-offset = <0>;
+			multiplex-ratio = <63>;
+			segment-remap;
+			com-invdir;
+			prechargep = <0x22>;
+			data-cmd-gpios = <&gpiod 3 GPIO_ACTIVE_HIGH>;
+			reset-gpios = <&gpiog 15 GPIO_ACTIVE_LOW>;
+		};
+	};
+};
+
+&usb {
+	/delete-property/ disconnect-gpios;
+};
