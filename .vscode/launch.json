@@ -1,0 +1,47 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Zephyr Debug (OpenOCD + ST-Link V2)",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/apps/blinky/build/zephyr/zephyr.elf",
+            "request": "launch",
+            "type": "cortex-debug",
+            "runToEntryPoint": "main",
+            "servertype": "openocd",
+            "serverpath": "/home/lixiang/zephyrproject/zephyr-sdk-1.0.1/hosttools/sysroots/x86_64-pokysdk-linux/usr/bin/openocd",
+            "gdbPath": "/home/lixiang/zephyrproject/zephyr-sdk-1.0.1/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gdb",
+            "searchDir": [
+                "/home/lixiang/zephyrproject/zephyr-sdk-1.0.1/hosttools/sysroots/x86_64-pokysdk-linux/usr/share/openocd/scripts"
+            ],
+            "configFiles": [
+                "${workspaceFolder}/zephyr/boards/waveshare/open103z/support/openocd.cfg"
+            ],
+            "openOCDLaunchCommands": [
+                "reset_config srst_only srst_nogate connect_assert_srst"
+            ],
+            "device": "STM32F103ZE",
+            "interface": "swd",
+            "showDevDebugOutput": "raw"
+        },
+        {
+            "name": "Zephyr Attach (OpenOCD + ST-Link V2)",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/apps/blinky/build/zephyr/zephyr.elf",
+            "request": "attach",
+            "type": "cortex-debug",
+            "servertype": "openocd",
+            "serverpath": "/home/lixiang/zephyrproject/zephyr-sdk-1.0.1/hosttools/sysroots/x86_64-pokysdk-linux/usr/bin/openocd",
+            "gdbPath": "/home/lixiang/zephyrproject/zephyr-sdk-1.0.1/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gdb",
+            "searchDir": [
+                "/home/lixiang/zephyrproject/zephyr-sdk-1.0.1/hosttools/sysroots/x86_64-pokysdk-linux/usr/share/openocd/scripts"
+            ],
+            "configFiles": [
+                "${workspaceFolder}/zephyr/boards/waveshare/open103z/support/openocd.cfg"
+            ],
+            "device": "STM32F103ZE",
+            "interface": "swd",
+            "showDevDebugOutput": "raw"
+        }
+    ]
+}

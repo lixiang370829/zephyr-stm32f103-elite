@@ -1,0 +1,7 @@
+{
+    "clangd.arguments": [
+        "--compile-commands-dir=${workspaceFolder}/apps/blinky/build",
+        "--query-driver=/home/lixiang/zephyrproject/zephyr-sdk-1.0.1/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-*"
+    ],
+    "C_Cpp.default.compileCommands": "${workspaceFolder}/apps/blinky/build/compile_commands.json"
+}

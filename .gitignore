@@ -1,0 +1,25 @@
+# Python virtual environment
+.venv/
+
+# West workspace & upstream Zephyr / HAL modules
+.west/
+zephyr/
+modules/
+
+# Zephyr SDK & downloaded archives
+zephyr-sdk-*/
+*.tar.xz
+sha256.sum
+
+# Build directories & artifacts
+**/build/
+build*/
+
+# Hardware schematic PDF (excluded by user)
+Elite STM32F1_V1.4_SCH.pdf
+
+# Editor / OS temporary files
+.cache/
+*.swp
+*~
+.DS_Store

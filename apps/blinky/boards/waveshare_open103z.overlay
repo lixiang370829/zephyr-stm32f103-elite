@@ -1,0 +1,63 @@
+/*
+ * DeviceTree overlay for ALIENTEK Elite STM32F103ZET6 V1.4
+ * Reference schematic: Elite STM32F1_V1.4_SCH.pdf
+ * Base board: waveshare_open103z (STM32F103ZE, 512KB Flash / 64KB SRAM, 8MHz HSE -> 72MHz)
+ */
+
+/ {
+	model = "ALIENTEK Elite STM32F103ZET6 V1.4";
+
+	leds {
+		/delete-node/ led_3;
+		/delete-node/ led_4;
+
+		led_1: led_1 {
+			gpios = <&gpiob 5 GPIO_ACTIVE_LOW>;
+			label = "DS0 Red LED (PB5)";
+		};
+
+		led_2: led_2 {
+			gpios = <&gpioe 5 GPIO_ACTIVE_LOW>;
+			label = "DS1 Green LED (PE5)";
+		};
+	};
+
+	gpio_keys {
+		/delete-node/ joystick_enter;
+		/delete-node/ joystick_right;
+		/delete-node/ joystick_up;
+		/delete-node/ joystick_down;
+		/delete-node/ joystick_left;
+
+		button: button {
+			label = "KEY0 (PE4)";
+			gpios = <&gpioe 4 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+
+		key1: key1 {
+			label = "KEY1 (PE3)";
+			gpios = <&gpioe 3 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_1>;
+		};
+
+		wk_up: wk_up {
+			label = "WK_UP (PA0)";
+			gpios = <&gpioa 0 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>;
+			zephyr,code = <INPUT_KEY_WAKEUP>;
+		};
+	};
+
+	aliases {
+		/delete-property/ led2;
+		/delete-property/ led3;
+		led0 = &led_1;
+		led1 = &led_2;
+		sw0 = &button;
+		sw1 = &key1;
+	};
+};
+
+&usb {
+	/delete-property/ disconnect-gpios;
+};
