@@ -1,6 +1,6 @@
-# STM32F103ZET6（正点原子精英 V1.4）三工程编译、烧录与调试指令手册
+# STM32F103ZET6（正点原子精英 V1.4）四工程编译、烧录与调试指令手册
 
-本文档汇总当前工作区 `/home/lixiang/zephyrproject` 下全部 3 个独立 Zephyr 工程的**完整编译、清理、内存分析、烧录与单步调试指令**，适用于 **WSL2 (Ubuntu 24.04) + Zephyr v4.5.0 + Zephyr SDK 1.0.1 + ST-Link V2** 环境。
+本文档汇总当前工作区 `/home/lixiang/zephyrproject` 下全部 4 个独立 Zephyr 工程的**完整编译、清理、内存分析、烧录与单步调试指令**，适用于 **WSL2 (Ubuntu 24.04) + Zephyr v4.5.0 + Zephyr SDK 1.0.1 + ST-Link V2** 环境。
 
 ---
 
@@ -13,8 +13,9 @@
 | `apps/blinky` | 基础点灯 + 串口打印 | `DS0` (`PB5`)、`USART1` (`PA9`/`PA10`) | `20,044 B` (`3.82%`) | `4,214 B` (`6.42%`) | `20 KB` / `485 KB` |
 | `apps/oled_ssd1306` | 0.96 寸 128×64 OLED 字符帧缓冲显示 | `P4` 4 线 SPI OLED (`PC0`/`PC1`/`PD6`/`PD3`/`PG15`)、`DS0` (`PB5`) | `44,924 B` (`8.57%`) | `8,766 B` (`13.37%`) | `44 KB` / `687 KB` |
 | `apps/dino_game` | 类 Google 小恐龙跑酷游戏 + 蜂鸣器音效 | `P4` 4 线 SPI OLED、`KEY0` (`PE4`)、`BEEP` (`PB8`)、`DS0` (`PB5`)、`DS1` (`PE5`) | `33,996 B` (`6.48%`) | `6,994 B` (`10.67%`) | `34 KB` / `709 KB` |
+| `apps/lvgl_oled` | **LVGL 9.6.0** 单色双页面仪表盘与按键交互 | `P4` 4 线 SPI OLED、`KEY0` (`PE4`)、`KEY1` (`PE3`)、`DS0` (`PB5`)、`DS1` (`PE5`) | `284,040 B` (`54.18%`) | `34,984 B` (`53.38%`) | `278 KB` / `3.8 MB` |
 
-> 说明：3 个工程的 `prj.conf` 均已开启 `CONFIG_STM32_ENABLE_DEBUG_SLEEP_STOP=y` 与 `CONFIG_DEBUG_OPTIMIZATIONS=y`，保证 `WFI` 休眠期间 SWD 调试不断连且 GDB 单步调试不跳行。
+> 说明：4 个工程的 `prj.conf` 均已开启 `CONFIG_STM32_ENABLE_DEBUG_SLEEP_STOP=y` 与 `CONFIG_DEBUG_OPTIMIZATIONS=y`，保证 `WFI` 休眠期间 SWD 调试不断连且 GDB 单步调试不跳行；每个工程目录内均配有独立 `.clangd` 实现零报错代码跳转。
 
 ---
 
@@ -220,16 +221,85 @@ west attach -d apps/dino_game/build
 
 ---
 
-## 6. 调试进阶与 IDE 多工程切换指南
+## 6. 工程四：`apps/lvgl_oled`（LVGL 9.6.0 单色 OLED 图形界面）
 
-### 6.1 命令行 GDB 高频调试指令
+- **源码目录**：`/home/lixiang/zephyrproject/apps/lvgl_oled`
+- **构建目录**：`/home/lixiang/zephyrproject/apps/lvgl_oled/build`
+- **硬件与交互**：
+  - OLED：`P4` 4 线 SPI（128×64，LVGL 1-bit 单色格式 `LV_COLOR_FORMAT_I1` + 单色主题 `LV_USE_THEME_MONO`）
+  - **`KEY0 (PE4)`**：在「页面 1：系统仪表盘（标题 + 进度条 + 运行时间）」与「页面 2：交互计数器卡片」之间切换
+  - **`KEY1 (PE3)`**：递增计数器数值并翻转绿灯 `DS1 (PE5)` 状态
+  - **`DS0 (PB5)`**：1 秒心跳闪烁
+
+### 6.1 首次前置：拉取官方 `lvgl` 模块（仅新环境需执行一次）
+
+若在新克隆的精简工作区中尚未拉取 `lvgl` 模块，需先将其加入 West 过滤器并更新：
+
+```bash
+west config manifest.project-filter -- "-.*,+hal_stm32,+cmsis,+cmsis_6,+picolibc,+lvgl"
+west update --narrow -o=--depth=1 lvgl
+```
+
+### 6.2 编译与清理
+
+```bash
+# 首次全量清理编译（含 compile_commands.json，约 548 个目标）
+west build -p always -b waveshare_open103z apps/lvgl_oled -d apps/lvgl_oled/build \
+  -- -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+
+# 日常增量编译
+west build -d apps/lvgl_oled/build
+
+# 清理中间目标文件 / 彻底清空构建目录
+west build -d apps/lvgl_oled/build -t clean
+rm -rf apps/lvgl_oled/build
+```
+
+> **重要内存配置说明**：LVGL 9.6.0 对象池在 STM32F103ZET6（64 KB SRAM）上**不可低于 16 KB**（本工程已设为 `CONFIG_LV_Z_MEM_POOL_SIZE=24576`，占总 RAM 的 `53.38%`）。若设置过小（如 8 KB），`lv_label_set_text` 分配失败返回 `NULL` 会导致界面卡死无刷新。
+
+### 6.3 配置与内存分析
+
+```bash
+# 交互式 Kconfig 配置（裁剪 LVGL 控件、字体、内存池）
+west build -d apps/lvgl_oled/build -t menuconfig
+
+# 查看 ELF 分段体积与 ROM/RAM 报告
+/home/lixiang/zephyrproject/zephyr-sdk-1.0.1/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-size \
+  apps/lvgl_oled/build/zephyr/zephyr.elf
+west build -d apps/lvgl_oled/build -t rom_report
+west build -d apps/lvgl_oled/build -t ram_report
+```
+
+### 6.4 烧录与调试
+
+```bash
+# 标准烧录（约 284 KB，耗时约 14 秒）
+west flash -d apps/lvgl_oled/build
+
+# 硬件复位下强行接管烧录（仅在常规连接失败时使用）
+west flash -d apps/lvgl_oled/build -- \
+  --cmd-pre-init "reset_config srst_only srst_nogate connect_assert_srst"
+
+# GDB 单步调试（自动下载并停在复位入口）
+west debug -d apps/lvgl_oled/build
+
+# 附加调试正在运行的固件（例如验证 lvgl_flush_cb_mono 是否周期触发）
+west attach -d apps/lvgl_oled/build
+```
+
+---
+
+## 7. 调试进阶与 IDE 多工程切换指南
+
+### 7.1 命令行 GDB 高频调试指令
 
 执行 `west debug -d apps/<工程名>/build` 进入 `(gdb)` 后：
 
 ```gdb
 b main                  # 在 main 入口打硬件断点（STM32F103 共 6 个硬件断点）
-b update_game           # 在指定函数打断点（例如 dino_game 游戏逻辑）
-b src/main.c:450        # 按源码行号打断点
+b lvgl_flush_cb_mono    # 在 LVGL 单色刷屏回调打断点（apps/lvgl_oled）
+b update_game           # 在指定函数打断点（apps/dino_game 游戏逻辑）
+b src/main.c:210        # 按源码行号打断点
 info breakpoints        # 查看所有断点
 d 1                     # 删除 1 号断点
 c                       # 继续全速运行（continue）
@@ -244,12 +314,12 @@ monitor reset run       # 复位并脱离暂停全速运行
 q                       # 退出 GDB
 ```
 
-### 6.2 分离模式调试（OpenOCD Server + 独立 GDB 客户端）
+### 7.2 分离模式调试（OpenOCD Server + 独立 GDB 客户端）
 
 如需在独立终端监控 OpenOCD 日志（端口 `3333` GDB / `4444` Telnet / `6333` TCL）：
 
 ```bash
-# 终端 1：启动 OpenOCD Debug Server（将 <app> 替换为 blinky / oled_ssd1306 / dino_game）
+# 终端 1：启动 OpenOCD Debug Server（将 <app> 替换为 blinky / oled_ssd1306 / dino_game / lvgl_oled）
 west debugserver -d apps/<app>/build
 
 # 终端 2：手动启动 Zephyr SDK 1.0.1 内置 GDB 连接
@@ -259,7 +329,7 @@ west debugserver -d apps/<app>/build
   -ex "monitor reset halt"
 ```
 
-### 6.3 串口日志查看（`USART1: PA9/PA10`，`115200 8N1`）
+### 7.3 串口日志查看（`USART1: PA9/PA10`，`115200 8N1`）
 
 确认板载 `P3` 跳帽短接并插上 `USB_232`（CH340G）：
 - **Windows 端（推荐）**：直接用串口助手（SSCOM / XCOM / MobaXterm）打开 `USB-SERIAL CH340 (COMx)`，波特率 `115200 8N1`。
@@ -270,17 +340,22 @@ west debugserver -d apps/<app>/build
   # 按 Ctrl+] 退出
   ```
 
-### 6.4 Antigravity IDE / VS Code 切换调试与代码跳转工程
+### 7.4 Antigravity IDE / VS Code 多工程调试与 `clangd` 自动索引
 
-- **切换 F5 调试目标**：编辑 `/home/lixiang/zephyrproject/.vscode/launch.json`，将 `executable` 指向目标工程即可（也可在 `configurations` 数组中同时保留 3 组配置通过下拉框切换）：
+- **切换 F5 调试目标**：编辑 `/home/lixiang/zephyrproject/.vscode/launch.json`，将 `executable` 指向目标工程即可（也可在 `configurations` 数组中同时保留多组配置通过下拉框切换）：
   - `blinky`：`"executable": "${workspaceFolder}/apps/blinky/build/zephyr/zephyr.elf"`
   - `oled_ssd1306`：`"executable": "${workspaceFolder}/apps/oled_ssd1306/build/zephyr/zephyr.elf"`
   - `dino_game`：`"executable": "${workspaceFolder}/apps/dino_game/build/zephyr/zephyr.elf"`
-- **切换 `clangd` 代码跳转索引**：编辑 `/home/lixiang/zephyrproject/.vscode/settings.json`，将 `--compile-commands-dir` 与 `C_Cpp.default.compileCommands` 路径中的工程名同步改为 `blinky`、`oled_ssd1306` 或 `dino_game`，然后重载窗口或重启 clangd 即可。
+  - `lvgl_oled`：`"executable": "${workspaceFolder}/apps/lvgl_oled/build/zephyr/zephyr.elf"`
+- **`clangd` 多工程自动索引（无需手动改路径）**：4 个工程目录下已各自放置 `.clangd`（指定 `CompilationDatabase: build` 并过滤 ARM GCC 专有参数），只要对应工程执行过一次带 `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` 的编译，打开任意工程的 `src/main.c` 均可自动精准跳转；也可随时通过以下命令离线自检：
+  ```bash
+  clangd --query-driver=/home/lixiang/zephyrproject/zephyr-sdk-1.0.1/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-* \
+    --check=/home/lixiang/zephyrproject/apps/lvgl_oled/src/main.c
+  ```
 
 ---
 
-## 7. 常用排错指令速查
+## 8. 常用排错指令速查
 
 ```bash
 # 1. 单独验证 ST-Link V2 与 STM32F103ZET6 硬件连接及参考电压（应显示 ~3.2V 与 Cortex-M3）
@@ -291,6 +366,7 @@ openocd -f interface/stlink.cfg -f target/stm32f1x.cfg \
 grep -n -A 25 'oled_spi:' apps/<app>/build/zephyr/zephyr.dts
 grep -n -A 10 'buzzer {' apps/dino_game/build/zephyr/zephyr.dts
 
-# 3. 检查某项 Kconfig 是否最终生效（例如检查 STM32 休眠调试保持开关）
-grep -E 'STM32_ENABLE_DEBUG_SLEEP_STOP|SPI_BITBANG|SSD1306' apps/<app>/build/zephyr/.config
+# 3. 检查某项 Kconfig 是否最终生效（例如检查 STM32 休眠调试保持与 LVGL 单色内存池）
+grep -E 'STM32_ENABLE_DEBUG_SLEEP_STOP|SPI_BITBANG|SSD1306|LV_COLOR_FORMAT_I1|LV_Z_MEM_POOL_SIZE' \
+  apps/<app>/build/zephyr/.config
 ```
