@@ -1,6 +1,6 @@
-# STM32F103ZET6（正点原子精英 V1.4）四工程编译、烧录与调试指令手册
+# STM32F103ZET6（正点原子精英 V1.4）五工程编译、烧录与调试指令手册
 
-本文档汇总当前工作区 `/home/lixiang/zephyrproject` 下全部 4 个独立 Zephyr 工程的**完整编译、清理、内存分析、烧录与单步调试指令**，适用于 **WSL2 (Ubuntu 24.04) + Zephyr v4.5.0 + Zephyr SDK 1.0.1 + ST-Link V2** 环境。
+本文档汇总当前工作区 `/home/lixiang/zephyrproject` 下全部 5 个独立 Zephyr 工程的**完整编译、清理、内存分析、烧录与单步调试指令**，适用于 **WSL2 (Ubuntu 24.04) + Zephyr v4.5.0 + Zephyr SDK 1.0.1 + ST-Link V2** 环境。
 
 ---
 
@@ -14,8 +14,9 @@
 | `apps/oled_ssd1306` | 0.96 寸 128×64 OLED 字符帧缓冲显示 | `P4` 4 线 SPI OLED (`PC0`/`PC1`/`PD6`/`PD3`/`PG15`)、`DS0` (`PB5`) | `44,924 B` (`8.57%`) | `8,766 B` (`13.37%`) | `44 KB` / `687 KB` |
 | `apps/dino_game` | 类 Google 小恐龙跑酷游戏 + 蜂鸣器音效 | `P4` 4 线 SPI OLED、`KEY0` (`PE4`)、`BEEP` (`PB8`)、`DS0` (`PB5`)、`DS1` (`PE5`) | `33,996 B` (`6.48%`) | `6,994 B` (`10.67%`) | `34 KB` / `709 KB` |
 | `apps/lvgl_oled` | **LVGL 9.6.0** 单色双页面仪表盘与按键交互 | `P4` 4 线 SPI OLED、`KEY0` (`PE4`)、`KEY1` (`PE3`)、`DS0` (`PB5`)、`DS1` (`PE5`) | `284,040 B` (`54.18%`) | `34,984 B` (`53.38%`) | `278 KB` / `3.8 MB` |
+| `apps/w25q128_littlefs` | **W25Q128 (16 MiB)** SPI Flash + **LittleFS 2.11** 文件系统与串口 Shell | `SPI2` W25Q128 (`PB12`/`PB13`/`PB14`/`PB15`)、`KEY0` (`PE4`)、`KEY1` (`PE3`)、`DS0` (`PB5`)、`DS1` (`PE5`)、`USART1` (`PA9`/`PA10`) | `105,308 B` (`20.09%`) | `33,276 B` (`50.78%`) | `103 KB` / `2.5 MB` |
 
-> 说明：4 个工程的 `prj.conf` 均已开启 `CONFIG_STM32_ENABLE_DEBUG_SLEEP_STOP=y` 与 `CONFIG_DEBUG_OPTIMIZATIONS=y`，保证 `WFI` 休眠期间 SWD 调试不断连且 GDB 单步调试不跳行；每个工程目录内均配有独立 `.clangd` 实现零报错代码跳转。
+> 说明：5 个工程的 `prj.conf` 均已开启 `CONFIG_STM32_ENABLE_DEBUG_SLEEP_STOP=y`，保证 `WFI` 休眠期间 SWD 调试不断连；每个工程目录内均配有独立 `.clangd` 实现零报错代码跳转。
 
 ---
 
@@ -289,9 +290,77 @@ west attach -d apps/lvgl_oled/build
 
 ---
 
-## 7. 调试进阶与 IDE 多工程切换指南
+## 7. 工程五：`apps/w25q128_littlefs`（W25Q128 16 MiB SPI Flash + LittleFS 2.11）
 
-### 7.1 命令行 GDB 高频调试指令
+- **源码目录**：`/home/lixiang/zephyrproject/apps/w25q128_littlefs`
+- **构建目录**：`/home/lixiang/zephyrproject/apps/w25q128_littlefs/build`
+- **硬件与交互**：
+  - **板载 SPI Flash (`U8: W25Q128`)**：`SPI2` 硬件总线（`CS=PB12` 软件 GPIO 片选、`SCK=PB13`、`MISO=PB14`、`MOSI=PB15`，`9 MHz`）；已覆盖底板默认 `pinctrl-0` 移除硬件 `spi2_nss_master_pb12`，使 `PB12` 正常作为 `cs-gpios` 使用。整片 `16 MiB`（`4096 × 4 KiB`）挂载到 `/lfs`。
+  - **上电自动自检**：探测 JEDEC ID（实测 `0xEF 0x40 0x18` Winbond W25Q128）与页布局，挂载 `/lfs`（未格式化时自动格式化超级块），递增持久化 `/lfs/boot_count.bin`、追加 `/lfs/boot.log`、执行 512 字节 `/lfs/selftest.bin` 写入/同步/回读校验并列出目录。
+  - **LED / 按键**：`DS0 (PB5)` 500 ms 慢闪表示正常、100 ms 快闪表示异常；`DS1 (PE5)` 读写活动闪烁；`KEY0 (PE4)` 向 `/lfs/key_events.log` 追加事件记录；`KEY1 (PE3)` 触发读写校验与容量/目录打印。
+  - **串口交互 Shell（`USART1: PA9/PA10, 115200 8N1`）**：支持 `lfs_demo info` / `lfs_demo test` / `lfs_demo format`、`fs ls /lfs` / `fs read` / `fs write` / `fs statvfs /lfs` 及 `flash page_info spi-nor-flash@0`。
+
+### 7.1 首次前置：拉取官方 `littlefs` 模块（仅新环境需执行一次）
+
+若在新克隆的精简工作区中尚未拉取 `littlefs` 模块，需先将其加入 West 过滤器并更新：
+
+```bash
+west config manifest.project-filter -- "-.*,+hal_stm32,+cmsis,+cmsis_6,+picolibc,+lvgl,+littlefs"
+west update littlefs --fetch-opt=--depth=1
+```
+
+### 7.2 编译与清理
+
+```bash
+# 首次全量清理编译（含 compile_commands.json，约 211 个目标）
+west build -p always -b waveshare_open103z apps/w25q128_littlefs -d apps/w25q128_littlefs/build \
+  -- -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+
+# 日常增量编译
+west build -d apps/w25q128_littlefs/build
+
+# 清理中间目标文件 / 彻底清空构建目录
+west build -d apps/w25q128_littlefs/build -t clean
+rm -rf apps/w25q128_littlefs/build
+```
+
+> **重要配置说明**：本工程开启了 `CONFIG_SPI_NOR_SFDP_RUNTIME=y`，运行时自动通过 JESD216 SFDP 表读取容量与擦除指令，兼容 Winbond W25Q128FV/JV 及常见国产 128 Mbit 兼容 SPI NOR 芯片；同时 `CONFIG_FS_LITTLEFS_CACHE_SIZE=256` 与 `.overlay` 中 `cache-size = <256>` 保持一致，避免打开文件时 LittleFS 缓存堆不足。
+
+### 7.3 配置与内存分析
+
+```bash
+# 交互式 Kconfig 配置（调整 SPI NOR、LittleFS 缓存或 Shell 选项）
+west build -d apps/w25q128_littlefs/build -t menuconfig
+
+# 查看 ELF 分段体积与 ROM/RAM 报告
+/home/lixiang/zephyrproject/zephyr-sdk-1.0.1/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-size \
+  apps/w25q128_littlefs/build/zephyr/zephyr.elf
+west build -d apps/w25q128_littlefs/build -t rom_report
+west build -d apps/w25q128_littlefs/build -t ram_report
+```
+
+### 7.4 烧录与调试
+
+```bash
+# 标准烧录（约 105 KB，耗时约 6 秒）
+west flash -d apps/w25q128_littlefs/build
+
+# 硬件复位下强行接管烧录（仅在常规连接失败时使用）
+west flash -d apps/w25q128_littlefs/build -- \
+  --cmd-pre-init "reset_config srst_only srst_nogate connect_assert_srst"
+
+# GDB 单步调试（自动下载并停在复位入口）
+west debug -d apps/w25q128_littlefs/build
+
+# 附加调试正在运行的固件（可在 GDB 中执行 p g_lfs_status 查看 JEDEC ID、boot_count 与剩余块数）
+west attach -d apps/w25q128_littlefs/build
+```
+
+---
+
+## 8. 调试进阶与 IDE 多工程切换指南
+
+### 8.1 命令行 GDB 高频调试指令
 
 执行 `west debug -d apps/<工程名>/build` 进入 `(gdb)` 后：
 
@@ -307,19 +376,20 @@ n                       # 单步步过（next，不进入函数内部）
 s                       # 单步步入（step，进入函数内部）
 finish                  # 执行完当前函数并返回上层
 bt                      # 查看当前调用栈（backtrace）
-p g.score               # 打印变量或结构体字段值
+p g.score               # 打印变量或结构体字段值（apps/dino_game）
+p g_lfs_status          # 打印 W25Q128 JEDEC ID 与 LittleFS 挂载/自检状态（apps/w25q128_littlefs）
 p/x *(uint32_t*)0x40010C0C   # 直接读取外设寄存器（例：GPIOB->ODR）
 monitor reset halt      # 复位芯片并停在复位向量
 monitor reset run       # 复位并脱离暂停全速运行
 q                       # 退出 GDB
 ```
 
-### 7.2 分离模式调试（OpenOCD Server + 独立 GDB 客户端）
+### 8.2 分离模式调试（OpenOCD Server + 独立 GDB 客户端）
 
 如需在独立终端监控 OpenOCD 日志（端口 `3333` GDB / `4444` Telnet / `6333` TCL）：
 
 ```bash
-# 终端 1：启动 OpenOCD Debug Server（将 <app> 替换为 blinky / oled_ssd1306 / dino_game / lvgl_oled）
+# 终端 1：启动 OpenOCD Debug Server（将 <app> 替换为 blinky / oled_ssd1306 / dino_game / lvgl_oled / w25q128_littlefs）
 west debugserver -d apps/<app>/build
 
 # 终端 2：手动启动 Zephyr SDK 1.0.1 内置 GDB 连接
@@ -329,7 +399,7 @@ west debugserver -d apps/<app>/build
   -ex "monitor reset halt"
 ```
 
-### 7.3 串口日志查看（`USART1: PA9/PA10`，`115200 8N1`）
+### 8.3 串口日志与 Shell 交互（`USART1: PA9/PA10`，`115200 8N1`）
 
 确认板载 `P3` 跳帽短接并插上 `USB_232`（CH340G）：
 - **Windows 端（推荐）**：直接用串口助手（SSCOM / XCOM / MobaXterm）打开 `USB-SERIAL CH340 (COMx)`，波特率 `115200 8N1`。
@@ -340,22 +410,23 @@ west debugserver -d apps/<app>/build
   # 按 Ctrl+] 退出
   ```
 
-### 7.4 Antigravity IDE / VS Code 多工程调试与 `clangd` 自动索引
+### 8.4 Antigravity IDE / VS Code 多工程调试与 `clangd` 自动索引
 
 - **切换 F5 调试目标**：编辑 `/home/lixiang/zephyrproject/.vscode/launch.json`，将 `executable` 指向目标工程即可（也可在 `configurations` 数组中同时保留多组配置通过下拉框切换）：
   - `blinky`：`"executable": "${workspaceFolder}/apps/blinky/build/zephyr/zephyr.elf"`
   - `oled_ssd1306`：`"executable": "${workspaceFolder}/apps/oled_ssd1306/build/zephyr/zephyr.elf"`
   - `dino_game`：`"executable": "${workspaceFolder}/apps/dino_game/build/zephyr/zephyr.elf"`
   - `lvgl_oled`：`"executable": "${workspaceFolder}/apps/lvgl_oled/build/zephyr/zephyr.elf"`
-- **`clangd` 多工程自动索引（无需手动改路径）**：4 个工程目录下已各自放置 `.clangd`（指定 `CompilationDatabase: build` 并过滤 ARM GCC 专有参数），只要对应工程执行过一次带 `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` 的编译，打开任意工程的 `src/main.c` 均可自动精准跳转；也可随时通过以下命令离线自检：
+  - `w25q128_littlefs`：`"executable": "${workspaceFolder}/apps/w25q128_littlefs/build/zephyr/zephyr.elf"`
+- **`clangd` 多工程自动索引（无需手动改路径）**：5 个工程目录下已各自放置 `.clangd`（指定 `CompilationDatabase: build` 并过滤 ARM GCC 专有参数），只要对应工程执行过一次带 `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` 的编译，打开任意工程的 `src/main.c` 均可自动精准跳转；也可随时通过以下命令离线自检：
   ```bash
   clangd --query-driver=/home/lixiang/zephyrproject/zephyr-sdk-1.0.1/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-* \
-    --check=/home/lixiang/zephyrproject/apps/lvgl_oled/src/main.c
+    --check=/home/lixiang/zephyrproject/apps/w25q128_littlefs/src/main.c --check-lines=1-1
   ```
 
 ---
 
-## 8. 常用排错指令速查
+## 9. 常用排错指令速查
 
 ```bash
 # 1. 单独验证 ST-Link V2 与 STM32F103ZET6 硬件连接及参考电压（应显示 ~3.2V 与 Cortex-M3）
@@ -365,8 +436,9 @@ openocd -f interface/stlink.cfg -f target/stm32f1x.cfg \
 # 2. 检查最终合并后的设备树节点（验证 .overlay 引脚是否生效，替换 <app>）
 grep -n -A 25 'oled_spi:' apps/<app>/build/zephyr/zephyr.dts
 grep -n -A 10 'buzzer {' apps/dino_game/build/zephyr/zephyr.dts
+grep -n -A 35 'spi@40003800' apps/w25q128_littlefs/build/zephyr/zephyr.dts
 
-# 3. 检查某项 Kconfig 是否最终生效（例如检查 STM32 休眠调试保持与 LVGL 单色内存池）
-grep -E 'STM32_ENABLE_DEBUG_SLEEP_STOP|SPI_BITBANG|SSD1306|LV_COLOR_FORMAT_I1|LV_Z_MEM_POOL_SIZE' \
+# 3. 检查某项 Kconfig 是否最终生效（例如检查 STM32 休眠调试保持、LVGL 内存池、SPI NOR / LittleFS）
+grep -E 'STM32_ENABLE_DEBUG_SLEEP_STOP|SPI_BITBANG|SSD1306|LV_COLOR_FORMAT_I1|LV_Z_MEM_POOL_SIZE|SPI_NOR|FILE_SYSTEM_LITTLEFS' \
   apps/<app>/build/zephyr/.config
 ```

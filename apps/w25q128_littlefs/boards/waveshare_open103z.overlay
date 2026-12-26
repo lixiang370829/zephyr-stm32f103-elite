@@ -1,0 +1,124 @@
+/*
+ * DeviceTree overlay for ALIENTEK Elite STM32F103ZET6 V1.4
+ * Reference schematic: Elite STM32F1_V1.4_SCH.pdf
+ * Base board: waveshare_open103z (STM32F103ZE, 512KB Flash / 64KB SRAM, 8MHz HSE -> 72MHz)
+ *
+ * Onboard SPI Flash (U8: W25Q128, 128 Mbit = 16 MiB):
+ *   F_CS      -> PB12 (GPIO software CS, active low)
+ *   SPI2_SCK  -> PB13
+ *   SPI2_MISO -> PB14
+ *   SPI2_MOSI -> PB15
+ *   WP# / HOLD -> VCC3.3
+ *
+ * Note: U2 (NRF24L01 header) shares SPI2_SCK/MISO/MOSI (NRF_CS = PG7).
+ */
+
+/ {
+	model = "ALIENTEK Elite STM32F103ZET6 V1.4 (W25Q128 + LittleFS)";
+
+	leds {
+		/delete-node/ led_3;
+		/delete-node/ led_4;
+
+		led_1: led_1 {
+			gpios = <&gpiob 5 GPIO_ACTIVE_LOW>;
+			label = "DS0 Red LED (PB5)";
+		};
+
+		led_2: led_2 {
+			gpios = <&gpioe 5 GPIO_ACTIVE_LOW>;
+			label = "DS1 Green LED (PE5)";
+		};
+	};
+
+	gpio_keys {
+		/delete-node/ joystick_enter;
+		/delete-node/ joystick_right;
+		/delete-node/ joystick_up;
+		/delete-node/ joystick_down;
+		/delete-node/ joystick_left;
+
+		button: button {
+			label = "KEY0 (PE4)";
+			gpios = <&gpioe 4 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+
+		key1: key1 {
+			label = "KEY1 (PE3)";
+			gpios = <&gpioe 3 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_1>;
+		};
+
+		wk_up: wk_up {
+			label = "WK_UP (PA0)";
+			gpios = <&gpioa 0 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>;
+			zephyr,code = <INPUT_KEY_WAKEUP>;
+		};
+	};
+
+	aliases {
+		/delete-property/ led2;
+		/delete-property/ led3;
+		led0 = &led_1;
+		led1 = &led_2;
+		sw0 = &button;
+		sw1 = &key1;
+		spi-flash0 = &w25q128;
+	};
+
+	fstab {
+		compatible = "zephyr,fstab";
+
+		lfs1: lfs1 {
+			compatible = "zephyr,fstab,littlefs";
+			mount-point = "/lfs";
+			partition = <&lfs1_partition>;
+			read-size = <16>;
+			prog-size = <16>;
+			cache-size = <256>;
+			lookahead-size = <64>;
+			block-cycles = <512>;
+		};
+	};
+};
+
+&usb {
+	/delete-property/ disconnect-gpios;
+};
+
+/*
+ * Override waveshare_open103z spi2 pinctrl to drop hardware spi2_nss_master_pb12
+ * so PB12 can be driven as a standard GPIO chip-select via cs-gpios.
+ */
+&spi2 {
+	pinctrl-0 = <&spi2_sck_master_pb13
+		     &spi2_miso_master_pb14
+		     &spi2_mosi_master_pb15>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpiob 12 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	w25q128: spi-nor-flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <9000000>;
+		size = <DT_SIZE_M(128)>; /* 128 Mbit = 16 MiB */
+		jedec-id = [ef 40 18];
+		has-dpd;
+		t-enter-dpd = <3000>;
+		t-exit-dpd = <3000>;
+		status = "okay";
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			lfs1_partition: partition@0 {
+				label = "lfs1_partition";
+				reg = <0x00000000 DT_SIZE_M(16)>; /* Full 16 MiB */
+			};
+		};
+	};
+};
