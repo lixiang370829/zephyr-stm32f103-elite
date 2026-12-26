@@ -18,8 +18,10 @@ build*/
 # Hardware schematic PDF (excluded by user)
 Elite STM32F1_V1.4_SCH.pdf
 
-# Editor / OS temporary files
+# Editor / OS / Python bytecode temporary files
 .cache/
+__pycache__/
+*.pyc
 *.swp
 *~
 .DS_Store
